@@ -9,8 +9,13 @@ skill itself, after the user has seen the draft:
     python3 <skill-dir>/scripts/report_issue.py feature --title "..." \\
         --show "..." --proposal "..." --scope "Tooling / scripts / CI"
 
-Add --submit to file it with the GitHub CLI (gh). Without gh, or when gh is
-not logged in, the script prints a prefilled new-issue link instead.
+Drafting is offline: no gh call or network access happens without an explicit
+flag. --check-duplicates separately authorizes querying open issues, and
+--submit separately authorizes filing with the GitHub CLI (gh); one flag never
+implies the other. Without gh, or when gh is not logged in, --submit prints a
+prefilled new-issue link instead. GitHub token environment variables are not
+accepted as authorization (they are stripped from gh calls), and no environment
+variable enables auto-submit.
 
 Every field is scrubbed before it is printed or sent: home paths and other
 absolute paths become their file name, and emails, likely
@@ -299,6 +304,22 @@ def _configure_stdio_utf8() -> None:
         sys.stdin = _CliStdin(sys.stdin)
 
 
+TOKEN_ENV_VARS = (
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+)
+
+
+def _gh_env() -> dict:
+    """Environment for gh calls with token variables removed: env auth is not authorization."""
+    env = os.environ.copy()
+    for name in TOKEN_ENV_VARS:
+        env.pop(name, None)
+    return env
+
+
 def gh_ready() -> str | None:
     """None when gh is installed and logged in, else the reason it can't be used."""
     if not shutil.which("gh"):
@@ -309,6 +330,7 @@ def gh_ready() -> str | None:
         text=True,
         encoding="utf-8",
         errors="replace",
+        env=_gh_env(),
     )
     if result.returncode != 0:
         return "gh is not logged in"
@@ -330,6 +352,7 @@ def find_duplicates(title: str) -> list | None:
         text=True,
         encoding="utf-8",
         errors="replace",
+        env=_gh_env(),
     )
     if result.returncode != 0:
         return None
@@ -380,6 +403,7 @@ def submit(draft: dict) -> int:
         text=True,
         encoding="utf-8",
         errors="replace",
+        env=_gh_env(),
     )
     if result.returncode != 0:
         print(f"Not filed: gh issue create failed: {scrub(result.stderr.strip())[0]}")
